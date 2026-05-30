@@ -1,0 +1,127 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>G25 Population Homogeneity Checker</title>
+    <style>
+        body { font-family: system-ui, sans-serif; max-width: 800px; margin: 2rem auto; padding: 0 1rem; color: #333; }
+        label { font-weight: bold; display: block; margin-top: 1rem; }
+        textarea { width: 100%; height: 200px; margin-top: 0.5rem; font-family: monospace; white-space: pre; }
+        button { margin-top: 1rem; padding: 0.75rem 1.5rem; background: #28a745; color: white; border: none; border-radius: 4px; cursor: pointer; font-size: 1rem; }
+        button:hover { background: #218838; }
+        .summary { margin-top: 2rem; padding: 1rem; background: #f6f8fa; border-radius: 4px; border: 1px solid #ddd; display: none; }
+        table { width: 100%; border-collapse: collapse; margin-top: 1rem; font-size: 0.9rem; }
+        th, td { border: 1px solid #ddd; padding: 0.5rem; text-align: left; }
+        th { background: #eaecef; }
+        .outlier { color: #d73a49; font-weight: bold; }
+        .normal { color: #28a745; font-weight: bold; }
+    </style>
+</head>
+<body>
+
+    <h2>G25 Homogeneity Checker</h2>
+    <p>Paste a list of individuals from the same suspected population. This tool will calculate internal variance to determine if they truly share the same origin.</p>
+    
+    <label for="population">Population Coordinates (Multiple lines):</label>
+    <textarea id="population" placeholder="Indiv_1,0.12,0.13,...&#10;Indiv_2,0.11,0.14,...&#10;Indiv_3,0.13,0.12,..."></textarea>
+    
+    <button onclick="checkHomogeneity()">Analyze Population</button>
+    
+    <div id="summary-box" class="summary">
+        <h3>Group Metrics</h3>
+        <p><strong>Sample Size:</strong> <span id="sample-count"></span></p>
+        <p><strong>Maximum Pairwise Distance (Spread):</strong> <span id="max-spread"></span> <br>
+           <em style="font-size: 0.85em; color: #666;">(Distances > 0.035 suggest a highly structured or mixed group, rather than a single origin)</em></p>
+        
+        <h3>Individual Distance to Group Centroid</h3>
+        <table id="results">
+            <thead>
+                <tr>
+                    <th>Individual</th>
+                    <th>Distance to Centroid</th>
+                    <th>Status</th>
+                </tr>
+            </thead>
+            <tbody id="results-body"></tbody>
+        </table>
+    </div>
+
+    <script>
+        function parseG25(text) {
+            return text.trim().split('\n').map(line => {
+                let parts = line.split(',');
+                return { name: parts[0], coords: parts.slice(1).map(Number) };
+            }).filter(x => x.coords.length === 25 && !x.coords.some(isNaN));
+        }
+
+        function calcEuclidean(a, b) {
+            let sum = 0;
+            for (let i = 0; i < 25; i++) {
+                sum += Math.pow(a[i] - b[i], 2);
+            }
+            return Math.sqrt(sum);
+        }
+
+        function checkHomogeneity() {
+            const samples = parseG25(document.getElementById('population').value);
+
+            if (samples.length < 2) {
+                alert("Please provide at least 2 individuals to compare.");
+                return;
+            }
+
+            // 1. Calculate Centroid
+            let centroidCoords = new Array(25).fill(0);
+            for (let sample of samples) {
+                for (let d = 0; d < 25; d++) {
+                    centroidCoords[d] += sample.coords[d];
+                }
+            }
+            for (let d = 0; d < 25; d++) {
+                centroidCoords[d] /= samples.length;
+            }
+
+            // 2. Calculate Max Pairwise Distance
+            let maxDist = 0;
+            for (let i = 0; i < samples.length; i++) {
+                for (let j = i + 1; j < samples.length; j++) {
+                    let dist = calcEuclidean(samples[i].coords, samples[j].coords);
+                    if (dist > maxDist) maxDist = dist;
+                }
+            }
+
+            // 3. Calculate distance to centroid for each individual
+            let results = samples.map(s => {
+                let distToCentroid = calcEuclidean(s.coords, centroidCoords);
+                let isOutlier = distToCentroid > 0.025; // Flag as potential outlier if distance > 0.025
+                return {
+                    name: s.name,
+                    dist: distToCentroid,
+                    status: isOutlier ? "Potential Outlier" : "Core Group",
+                    class: isOutlier ? "outlier" : "normal"
+                };
+            });
+
+            // Sort so the furthest individuals are at the top
+            results.sort((a, b) => b.dist - a.dist);
+
+            // Render Results
+            document.getElementById('summary-box').style.display = 'block';
+            document.getElementById('sample-count').innerText = samples.length;
+            
+            let spreadColor = maxDist > 0.035 ? "#d73a49" : "#28a745";
+            document.getElementById('max-spread').innerHTML = `<strong style="color:${spreadColor}">${maxDist.toFixed(5)}</strong>`;
+
+            const tbody = document.getElementById('results-body');
+            tbody.innerHTML = results.map(r => `
+                <tr>
+                    <td>${r.name}</td>
+                    <td>${r.dist.toFixed(5)}</td>
+                    <td class="${r.class}">${r.status}</td>
+                </tr>
+            `).join('');
+        }
+    </script>
+</body>
+</html>
